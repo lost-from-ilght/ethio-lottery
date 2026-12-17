@@ -1,0 +1,8 @@
+FROM postgres:16-alpine
+
+ENV POSTGRES_USER=lottery
+ENV POSTGRES_PASSWORD=lottery_password
+ENV POSTGRES_DB=lottery_db
+ENV POSTGRES_HOST_AUTH_METHOD=trust
+
+EXPOSE 5432

@@ -1,0 +1,120 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PoolType {
+  MANUAL_VIDEO
+  QUICK_PLAY
+}
+
+enum PoolStatus {
+  OPEN
+  CLOSED
+  COMPLETED
+}
+
+enum TicketStatus {
+  LOCKED
+  PENDING_REVIEW
+  PAID
+}
+
+enum PaymentProvider {
+  CBE
+  TELEBIRR
+}
+
+enum PaymentStatus {
+  AUTO_APPROVED
+  MANUAL_PENDING
+  MANUAL_APPROVED
+  REJECTED
+}
+
+model User {
+  id         String    @id @default(cuid())
+  telegramId BigInt    @unique
+  username   String?
+  firstName  String
+  phone      String?
+  createdAt  DateTime  @default(now())
+
+  tickets    Ticket[]
+  payments   Payment[]
+}
+
+model Pool {
+  id           String      @id @default(cuid())
+  title        String
+  description  String?
+  type         PoolType    @default(MANUAL_VIDEO)
+  totalSlots   Int
+  ticketPrice  Int
+  status       PoolStatus  @default(OPEN)
+  drawVideoUrl String?
+  bannerUrl    String?
+  featured     Boolean     @default(false)
+  createdAt    DateTime    @default(now())
+
+  prizes       PoolPrize[]
+  tickets      Ticket[]
+  payments     Payment[]
+}
+
+model PoolPrize {
+  id            String  @id @default(cuid())
+  poolId        String
+  rank          Int
+  title         String
+  imageUrl      String
+  winningNumber Int?
+
+  pool          Pool    @relation(fields: [poolId], references: [id], onDelete: Cascade)
+
+  @@index([poolId])
+}
+
+model Ticket {
+  id          String       @id @default(cuid())
+  poolId      String
+  number      Int
+  userId      String
+  status      TicketStatus @default(LOCKED)
+  lockedUntil DateTime?
+  paymentId   String?
+  createdAt   DateTime     @default(now())
+
+  pool        Pool         @relation(fields: [poolId], references: [id], onDelete: Cascade)
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payment     Payment?     @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@unique([poolId, number])
+  @@index([userId])
+  @@index([poolId, status])
+}
+
+model Payment {
+  id             String          @id @default(cuid())
+  userId         String
+  poolId         String
+  provider       PaymentProvider
+  txRef          String?         @unique
+  amountExpected Int
+  amountVerified Int?
+  screenshotPath String
+  status         PaymentStatus   @default(MANUAL_PENDING)
+  failReason     String?
+  createdAt      DateTime        @default(now())
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pool           Pool            @relation(fields: [poolId], references: [id], onDelete: Cascade)
+  tickets        Ticket[]
+
+  @@index([status])
+  @@index([poolId])
+}

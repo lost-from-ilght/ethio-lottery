@@ -1,0 +1,35 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-page: #f8fafc;
+  --text-main: #0f172a;
+}
+
+body {
+  background-color: var(--bg-page);
+  color: var(--text-main);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Distinct typography per language */
+html[lang="am"] body {
+  font-family: "Noto Sans Ethiopic", "Nyala", "Ebrima", "Abyssinica SIL", system-ui, sans-serif;
+  line-height: 1.55;
+}
+
+html[lang="en"] body {
+  font-family: "Plus Jakarta Sans", "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
+  letter-spacing: -0.01em;
+}
+
+/* Hide scrollbars cleanly on horizontal/grid containers */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

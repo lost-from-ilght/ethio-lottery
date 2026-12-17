@@ -1,0 +1,389 @@
+"use client";
+
+import React, { useEffect, useState, useCallback } from "react";
+import { Plus, Trash2, Upload, Loader2 } from "lucide-react";
+import { useTranslation } from "@/components/I18nProvider";
+
+interface PoolPrizeInput {
+  rank: number;
+  title: string;
+  imageUrl: string;
+}
+
+interface AdminPool {
+  id: string;
+  title: string;
+  description: string | null;
+  type: "MANUAL_VIDEO" | "QUICK_PLAY";
+  totalSlots: number;
+  ticketPrice: number;
+  status: "OPEN" | "CLOSED" | "COMPLETED";
+  featured: boolean;
+  paidCount: number;
+  pendingCount: number;
+  prizes: PoolPrizeInput[];
+}
+
+export function PoolsManagerTab() {
+  const { t } = useTranslation();
+  const [pools, setPools] = useState<AdminPool[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [type, setType] = useState<"MANUAL_VIDEO" | "QUICK_PLAY">(
+    "MANUAL_VIDEO"
+  );
+  const [totalSlots, setTotalSlots] = useState("100");
+  const [ticketPrice, setTicketPrice] = useState("150");
+  const [bannerUrl, setBannerUrl] = useState("");
+  const [featured, setFeatured] = useState(false);
+  const [prizes, setPrizes] = useState<PoolPrizeInput[]>([
+    { rank: 1, title: "", imageUrl: "/images/prizes/closet.svg" },
+    { rank: 2, title: "", imageUrl: "/images/prizes/cash.svg" },
+    { rank: 3, title: "", imageUrl: "/images/prizes/cash.svg" },
+  ]);
+
+  const loadPools = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/admin/pools");
+      if (res.ok) {
+        const data = await res.json();
+        setPools(data.pools || []);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadPools();
+  }, [loadPools]);
+
+  const handleImageUpload = async (idx: number, file: File) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    const res = await fetch("/api/admin/upload-prize", {
+      method: "POST",
+      body: formData,
+    });
+    if (res.ok) {
+      const data = await res.json();
+      setPrizes((prev) =>
+        prev.map((p, i) => (i === idx ? { ...p, imageUrl: data.url } : p))
+      );
+    }
+  };
+
+  const handleBannerUpload = async (file: File) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    const res = await fetch("/api/admin/upload-prize", {
+      method: "POST",
+      body: formData,
+    });
+    if (res.ok) {
+      const data = await res.json();
+      setBannerUrl(data.url);
+    }
+  };
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const validPrizes = prizes.filter((p) => p.title.trim().length > 0);
+      const res = await fetch("/api/admin/pools", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title,
+          description,
+          type,
+          totalSlots: Number(totalSlots),
+          ticketPrice: Number(ticketPrice),
+          bannerUrl: bannerUrl || null,
+          featured,
+          prizes: validPrizes,
+        }),
+      });
+      if (res.ok) {
+        setTitle("");
+        setDescription("");
+        setBannerUrl("");
+        setFeatured(false);
+        setPrizes([
+          { rank: 1, title: "", imageUrl: "/images/prizes/closet.svg" },
+        ]);
+        await loadPools();
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const updateStatus = async (
+    id: string,
+    status: "OPEN" | "CLOSED" | "COMPLETED"
+  ) => {
+    await fetch(`/api/admin/pools/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    await loadPools();
+  };
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <form
+        onSubmit={handleCreate}
+        className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 space-y-4 h-fit"
+      >
+        <h2 className="font-extrabold text-slate-900 text-base">
+          {t.admin.createPoolTitle}
+        </h2>
+
+        <div className="space-y-3 text-xs">
+          <div>
+            <label className="font-bold text-slate-700 block mb-1">
+              {t.admin.poolTitleLabel}
+            </label>
+            <input
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="font-bold text-slate-700 block mb-1">
+              {t.admin.poolDescLabel}
+            </label>
+            <textarea
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <label className="font-bold text-slate-700 block mb-1">
+                {t.admin.poolTypeLabel}
+              </label>
+              <select
+                value={type}
+                onChange={(e) =>
+                  setType(e.target.value as "MANUAL_VIDEO" | "QUICK_PLAY")
+                }
+                className="w-full border border-slate-200 rounded-xl px-2 py-2 text-xs font-semibold"
+              >
+                <option value="MANUAL_VIDEO">MANUAL_VIDEO</option>
+                <option value="QUICK_PLAY">QUICK_PLAY</option>
+              </select>
+            </div>
+            <div>
+              <label className="font-bold text-slate-700 block mb-1">
+                {t.admin.totalSlotsLabel}
+              </label>
+              <input
+                type="number"
+                min={2}
+                required
+                value={totalSlots}
+                onChange={(e) => setTotalSlots(e.target.value)}
+                className="w-full border border-slate-200 rounded-xl px-2.5 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-700 block mb-1">
+                {t.admin.priceEtbLabel}
+              </label>
+              <input
+                type="number"
+                min={1}
+                required
+                value={ticketPrice}
+                onChange={(e) => setTicketPrice(e.target.value)}
+                className="w-full border border-slate-200 rounded-xl px-2.5 py-2 text-xs"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="font-bold text-slate-700 block mb-1">
+              {t.admin.bannerLabel}
+            </label>
+            <div className="flex items-center gap-2">
+              <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 hover:bg-slate-100 font-semibold text-slate-700">
+                <Upload className="w-3.5 h-3.5" />
+                <span>{t.admin.bannerUploadBtn}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleBannerUpload(f);
+                  }}
+                />
+              </label>
+              {bannerUrl && (
+                <img
+                  src={bannerUrl}
+                  alt="Banner preview"
+                  className="h-9 w-16 object-cover rounded-lg border border-slate-200"
+                />
+              )}
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2 font-semibold text-slate-700">
+            <input
+              type="checkbox"
+              checked={featured}
+              onChange={(e) => setFeatured(e.target.checked)}
+              className="rounded border-slate-300"
+            />
+            {t.admin.featuredLabel}
+          </label>
+
+          <div className="space-y-2 pt-2 border-t border-slate-100">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-slate-700">
+                {t.admin.rankedPrizes}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setPrizes((prev) => [
+                    ...prev,
+                    {
+                      rank: prev.length + 1,
+                      title: "",
+                      imageUrl: "/images/prizes/cash.svg",
+                    },
+                  ])
+                }
+                className="inline-flex items-center gap-1 text-emerald-700 font-bold"
+              >
+                <Plus className="w-3.5 h-3.5" /> {t.admin.addPrize}
+              </button>
+            </div>
+
+            {prizes.map((pr, idx) => (
+              <div
+                key={idx}
+                className="flex items-center gap-2 bg-slate-50 p-2 rounded-xl border border-slate-200"
+              >
+                <span className="font-extrabold text-slate-500 w-6 text-center">
+                  #{pr.rank}
+                </span>
+                <input
+                  value={pr.title}
+                  onChange={(e) =>
+                    setPrizes((prev) =>
+                      prev.map((item, i) =>
+                        i === idx ? { ...item, title: e.target.value } : item
+                      )
+                    )
+                  }
+                  placeholder={`#${pr.rank}`}
+                  className="flex-1 border border-slate-200 bg-white rounded-lg px-2.5 py-1.5 text-xs"
+                />
+                <label className="cursor-pointer p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100">
+                  <Upload className="w-3.5 h-3.5 text-slate-600" />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleImageUpload(idx, f);
+                    }}
+                  />
+                </label>
+                {prizes.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPrizes((prev) =>
+                        prev
+                          .filter((_, i) => i !== idx)
+                          .map((item, i) => ({ ...item, rank: i + 1 }))
+                      )
+                    }
+                    className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          disabled={saving}
+          className="w-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-sm py-2.5 rounded-xl"
+        >
+          {saving ? t.admin.creating : t.admin.createPoolBtn}
+        </button>
+      </form>
+
+      <div className="lg:col-span-7 space-y-3">
+        <h2 className="font-extrabold text-slate-900 text-base">
+          {t.admin.existingPools} ({pools.length})
+        </h2>
+        {loading ? (
+          <Loader2 className="w-6 h-6 animate-spin text-slate-400" />
+        ) : (
+          pools.map((pool) => (
+            <div
+              key={pool.id}
+              className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3"
+            >
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-bold text-slate-900 text-sm">
+                    {pool.title}
+                  </h3>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                    {pool.type}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {pool.ticketPrice} {t.common.currency} • {pool.paidCount} /{" "}
+                  {pool.totalSlots} {t.common.slots}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <select
+                  value={pool.status}
+                  onChange={(e) =>
+                    updateStatus(
+                      pool.id,
+                      e.target.value as "OPEN" | "CLOSED" | "COMPLETED"
+                    )
+                  }
+                  className="border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-bold bg-slate-50"
+                >
+                  <option value="OPEN">{t.common.open}</option>
+                  <option value="CLOSED">{t.common.closed}</option>
+                  <option value="COMPLETED">{t.common.completed}</option>
+                </select>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}

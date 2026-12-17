@@ -1,0 +1,8 @@
+node_modules/
+.next/
+.env
+tsconfig.tsbuildinfo
+public/uploads/receipts/*
+!public/uploads/receipts/.gitkeep
+public/uploads/prizes/*
+!public/uploads/prizes/.gitkeep

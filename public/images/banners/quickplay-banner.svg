@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 240" fill="none">
+  <defs>
+    <linearGradient id="bg4" x1="0" y1="0" x2="800" y2="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#065F46"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="240" fill="url(#bg4)"/>
+  <circle cx="710" cy="120" r="85" fill="#FBBF24" fill-opacity="0.18"/>
+  <text x="710" y="132" text-anchor="middle" font-family="sans-serif" font-weight="900" font-size="34" fill="#FBBF24">25K</text>
+  <text x="40" y="88" font-family="sans-serif" font-weight="900" font-size="34" fill="#FFFFFF">10 ETB → 25,000 ETB</text>
+  <text x="40" y="132" font-family="sans-serif" font-weight="700" font-size="20" fill="#A7F3D0">Instant Auto-Assigned Tickets • Automated Draw</text>
+</svg>
