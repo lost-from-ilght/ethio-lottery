@@ -24,11 +24,12 @@ export async function POST(req: NextRequest) {
     const poolId = String(formData.get("poolId") || "");
     const providerStr = String(formData.get("provider") || "CBE").toUpperCase();
     const numbersRaw = String(formData.get("numbers") || "[]");
+    const txRefInput = String(formData.get("txRef") || "").trim();
     const file = formData.get("screenshot") as File | null;
 
-    if (!poolId || !file) {
+    if (!poolId || (!file && !txRefInput)) {
       return NextResponse.json(
-        { error: "Missing poolId or receipt screenshot" },
+        { error: "Please upload a receipt screenshot or enter a Transaction ID" },
         { status: 400 }
       );
     }
@@ -77,20 +78,29 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Save screenshot locally to /public/uploads/receipts/ (fallback to /tmp on read-only serverless)
-    const arrayBuffer = await file.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-    const ext = path.extname(file.name || "") || ".png";
-    const filename = `${crypto.randomUUID()}${ext}`;
-    let screenshotPath = `/uploads/receipts/${filename}`;
-    try {
-      const uploadsDir = path.join(process.cwd(), "public", "uploads", "receipts");
-      await mkdir(uploadsDir, { recursive: true });
-      await writeFile(path.join(uploadsDir, filename), buffer);
-    } catch {
-      const tmpDir = path.join("/tmp", "uploads", "receipts");
-      await mkdir(tmpDir, { recursive: true });
-      await writeFile(path.join(tmpDir, filename), buffer);
+    // Save screenshot locally if provided (fallback to /tmp on read-only serverless)
+    let buffer: Buffer | null = null;
+    let screenshotPath = "";
+    if (file) {
+      const arrayBuffer = await file.arrayBuffer();
+      buffer = Buffer.from(arrayBuffer);
+      const ext = path.extname(file.name || "") || ".png";
+      const filename = `${crypto.randomUUID()}${ext}`;
+      screenshotPath = `/uploads/receipts/${filename}`;
+      try {
+        const uploadsDir = path.join(
+          process.cwd(),
+          "public",
+          "uploads",
+          "receipts"
+        );
+        await mkdir(uploadsDir, { recursive: true });
+        await writeFile(path.join(uploadsDir, filename), buffer);
+      } catch {
+        const tmpDir = path.join("/tmp", "uploads", "receipts");
+        await mkdir(tmpDir, { recursive: true });
+        await writeFile(path.join(tmpDir, filename), buffer);
+      }
     }
 
     const amountExpected = numbers.length * pool.ticketPrice;
@@ -126,7 +136,11 @@ export async function POST(req: NextRequest) {
     });
 
     // Run 4-stage semi-automated verification pipeline
-    const verification = await verifyPaymentScreenshot(payment.id, buffer);
+    const verification = await verifyPaymentScreenshot(
+      payment.id,
+      buffer,
+      txRefInput || null
+    );
 
     return NextResponse.json({
       ok: true,

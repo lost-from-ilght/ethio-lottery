@@ -38,6 +38,7 @@ export function PaymentCheckoutModal({
   const [provider, setProvider] = useState<"CBE" | "TELEBIRR">("CBE");
   const [copied, setCopied] = useState(false);
   const [file, setFile] = useState<File | null>(null);
+  const [txRef, setTxRef] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{
@@ -70,7 +71,7 @@ export function PaymentCheckoutModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!file) {
+    if (!file && !txRef.trim()) {
       setError(t.checkout.missingFile);
       return;
     }
@@ -83,7 +84,12 @@ export function PaymentCheckoutModal({
       formData.append("poolId", poolId);
       formData.append("provider", provider);
       formData.append("numbers", JSON.stringify(numbers));
-      formData.append("screenshot", file);
+      if (txRef.trim()) {
+        formData.append("txRef", txRef.trim());
+      }
+      if (file) {
+        formData.append("screenshot", file);
+      }
 
       const res = await apiFetch("/api/payments/upload", {
         method: "POST",
@@ -268,12 +274,12 @@ export function PaymentCheckoutModal({
               </p>
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-2">
+            <div className="space-y-2.5">
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide">
                 {t.checkout.step2}
               </label>
-              <label className="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 hover:border-emerald-500 rounded-2xl p-5 cursor-pointer bg-slate-50/50 transition-colors">
-                <Upload className="w-6 h-6 text-emerald-600 mb-1.5" />
+              <label className="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 hover:border-emerald-500 rounded-2xl p-4 cursor-pointer bg-slate-50/50 transition-colors">
+                <Upload className="w-6 h-6 text-emerald-600 mb-1" />
                 <span className="text-xs font-semibold text-slate-700 text-center">
                   {file ? file.name : t.checkout.tapToSelect}
                 </span>
@@ -287,6 +293,27 @@ export function PaymentCheckoutModal({
                   onChange={(e) => setFile(e.target.files?.[0] || null)}
                 />
               </label>
+
+              <div className="flex items-center gap-2">
+                <div className="h-px bg-slate-200 flex-1" />
+                <span className="text-[10px] font-bold text-slate-400 uppercase">
+                  {t.checkout.orDivider}
+                </span>
+                <div className="h-px bg-slate-200 flex-1" />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  {t.checkout.txRefLabel}
+                </label>
+                <input
+                  type="text"
+                  value={txRef}
+                  onChange={(e) => setTxRef(e.target.value)}
+                  placeholder={t.checkout.txRefPlaceholder}
+                  className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-mono uppercase placeholder:normal-case placeholder:font-sans"
+                />
+              </div>
             </div>
 
             {error && (

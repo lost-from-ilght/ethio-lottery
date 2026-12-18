@@ -233,7 +233,8 @@ const directCbeAdapter: VerifierAdapter = {
  */
 export async function verifyPaymentScreenshot(
   paymentId: string,
-  imageBuffer: Buffer
+  imageBuffer: Buffer | null,
+  manualTxRef?: string | null
 ): Promise<{
   status: PaymentStatus;
   txRef?: string | null;
@@ -255,14 +256,22 @@ export async function verifyPaymentScreenshot(
   let txRef: string | null = null;
   let stageError = "";
 
+  if (manualTxRef && manualTxRef.trim()) {
+    txRef =
+      extractTxRef(manualTxRef, payment.provider) ||
+      manualTxRef.trim().toUpperCase();
+  }
+
   // Stage 1: QR Code Scan
-  const qrPayload = await scanQrCode(imageBuffer);
-  if (qrPayload) {
-    txRef = extractTxRef(qrPayload, payment.provider);
+  if (!txRef && imageBuffer) {
+    const qrPayload = await scanQrCode(imageBuffer);
+    if (qrPayload) {
+      txRef = extractTxRef(qrPayload, payment.provider);
+    }
   }
 
   // Stage 2: OCR Fallback
-  if (!txRef) {
+  if (!txRef && imageBuffer) {
     try {
       const ocrText = await runOcrFallback(imageBuffer);
       txRef = extractTxRef(ocrText, payment.provider);
@@ -273,6 +282,10 @@ export async function verifyPaymentScreenshot(
       stageError =
         err instanceof Error ? `OCR error: ${err.message}` : "OCR failed";
     }
+  }
+
+  if (!txRef && !imageBuffer) {
+    stageError = "No transaction reference or screenshot provided";
   }
 
   // Stage 3a: Duplicate txRef check in PostgreSQL
@@ -369,7 +382,7 @@ export async function verifyPaymentScreenshot(
     txRef,
     failReason,
     screenshotPath: payment.screenshotPath,
-    imageBuffer,
+    imageBuffer: imageBuffer ?? undefined,
   });
 
   return {

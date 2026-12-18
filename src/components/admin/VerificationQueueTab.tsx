@@ -146,20 +146,28 @@ export function VerificationQueueTab() {
               className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-col gap-3"
             >
               <div className="flex gap-3">
-                <button
-                  type="button"
-                  onClick={() => setZoomImg(p.screenshotPath)}
-                  className="relative w-24 h-28 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 shrink-0 group"
-                >
-                  <img
-                    src={p.screenshotPath}
-                    alt="Receipt"
-                    className="w-full h-full object-cover"
-                  />
-                  <span className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity">
-                    <ZoomIn className="w-5 h-5" />
-                  </span>
-                </button>
+                {p.screenshotPath ? (
+                  <button
+                    type="button"
+                    onClick={() => setZoomImg(p.screenshotPath)}
+                    className="relative w-24 h-28 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 shrink-0 group"
+                  >
+                    <img
+                      src={p.screenshotPath}
+                      alt="Receipt"
+                      className="w-full h-full object-cover"
+                    />
+                    <span className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity">
+                      <ZoomIn className="w-5 h-5" />
+                    </span>
+                  </button>
+                ) : (
+                  <div className="w-24 h-28 rounded-xl border border-dashed border-slate-300 bg-slate-50 shrink-0 flex items-center justify-center text-center p-2">
+                    <span className="text-[10px] font-bold text-slate-500">
+                      TxRef Only
+                    </span>
+                  </div>
+                )}
 
                 <div className="min-w-0 flex-1 space-y-1 text-xs">
                   <div className="flex items-center justify-between gap-2">
