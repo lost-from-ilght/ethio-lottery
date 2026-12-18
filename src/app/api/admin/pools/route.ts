@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isAdminRequest } from "@/lib/admin-auth";
+import { postPoolBoardToTelegram } from "@/lib/bot";
 import { PoolStatus, PoolType, TicketStatus } from "@prisma/client";
 
 export async function GET(req: NextRequest) {
@@ -78,6 +79,9 @@ export async function POST(req: NextRequest) {
       },
       include: { prizes: { orderBy: { rank: "asc" } } },
     });
+
+    // Post the new pool + available numbers table to the Telegram group
+    await postPoolBoardToTelegram(pool.id);
 
     return NextResponse.json({ pool }, { status: 201 });
   } catch (err) {

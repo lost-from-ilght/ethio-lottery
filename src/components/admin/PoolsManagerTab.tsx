@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
-import { Plus, Trash2, Upload, Loader2 } from "lucide-react";
+import { Plus, Trash2, Upload, Loader2, Send } from "lucide-react";
 import { useTranslation } from "@/components/I18nProvider";
 
 interface PoolPrizeInput {
@@ -29,6 +29,8 @@ export function PoolsManagerTab() {
   const [pools, setPools] = useState<AdminPool[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [postingId, setPostingId] = useState<string | null>(null);
+  const [postMsg, setPostMsg] = useState<string | null>(null);
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -151,6 +153,24 @@ export function PoolsManagerTab() {
       body: JSON.stringify({ status }),
     });
     await loadPools();
+  };
+
+  const handlePostToTelegram = async (id: string) => {
+    setPostingId(id);
+    setPostMsg(null);
+    try {
+      const res = await fetch(`/api/admin/pools/${id}/post-telegram`, {
+        method: "POST",
+      });
+      if (res.ok) {
+        setPostMsg("Posted available numbers table to Telegram!");
+      } else {
+        const err = await res.json().catch(() => ({}));
+        setPostMsg(err.error || "Failed to post to Telegram");
+      }
+    } finally {
+      setPostingId(null);
+    }
   };
 
   return (
@@ -368,6 +388,11 @@ export function PoolsManagerTab() {
         <h2 className="font-extrabold text-slate-900 text-base">
           {t.admin.existingPools} ({pools.length})
         </h2>
+        {postMsg && (
+          <p className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+            {postMsg}
+          </p>
+        )}
         {loading ? (
           <Loader2 className="w-6 h-6 animate-spin text-slate-400" />
         ) : (
@@ -392,6 +417,19 @@ export function PoolsManagerTab() {
               </div>
 
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={postingId === pool.id}
+                  onClick={() => handlePostToTelegram(pool.id)}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2.5 py-1.5 rounded-xl disabled:opacity-60"
+                >
+                  {postingId === pool.id ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Send className="w-3.5 h-3.5" />
+                  )}
+                  <span>Telegram</span>
+                </button>
                 <select
                   value={pool.status}
                   onChange={(e) =>

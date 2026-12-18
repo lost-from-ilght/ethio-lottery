@@ -280,3 +280,112 @@ export async function sendAdminVerificationRequest(params: {
     console.error("Failed to forward payment to admin group:", err);
   }
 }
+
+/**
+ * Formats available vs taken numbers in a monospace table and posts
+ * the pool announcement + inline link to the configured Telegram group.
+ */
+export async function postPoolBoardToTelegram(poolId: string): Promise<{
+  ok: boolean;
+  error?: string;
+}> {
+  const bot = getBot();
+  const targetChatId =
+    process.env.TELEGRAM_GROUP_CHAT_ID || process.env.TELEGRAM_ADMIN_CHAT_ID;
+
+  if (!bot || !targetChatId) {
+    return {
+      ok: false,
+      error: "Bot token or TELEGRAM_GROUP_CHAT_ID / TELEGRAM_ADMIN_CHAT_ID not configured",
+    };
+  }
+
+  const pool = await prisma.pool.findUnique({
+    where: { id: poolId },
+    include: {
+      prizes: { orderBy: { rank: "asc" } },
+      tickets: {
+        select: { number: true, status: true },
+      },
+    },
+  });
+
+  if (!pool) {
+    return { ok: false, error: "Pool not found" };
+  }
+
+  const takenSet = new Set(pool.tickets.map((t) => t.number));
+  const availableCount = pool.totalSlots - takenSet.size;
+
+  // Build monospace table of available numbers (cap at 300 cells for Telegram 4096-char limit)
+  const displayLimit = Math.min(pool.totalSlots, 300);
+  const padWidth = pool.totalSlots >= 100 ? 3 : 2;
+  const cols = 10;
+  const rows: string[] = [];
+
+  for (let start = 1; start <= displayLimit; start += cols) {
+    const cells: string[] = [];
+    for (let n = start; n < start + cols && n <= displayLimit; n++) {
+      if (takenSet.has(n)) {
+        cells.push("×".padStart(padWidth, " "));
+      } else {
+        cells.push(String(n).padStart(padWidth, "0"));
+      }
+    }
+    rows.push(cells.join(" "));
+  }
+
+  const escapeHtml = (str: string) =>
+    str
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+
+  const prizesText = pool.prizes
+    .map((pr) => {
+      const badge =
+        pr.rank === 1 ? "🥇" : pr.rank === 2 ? "🥈" : pr.rank === 3 ? "🥉" : `#${pr.rank}`;
+      return `${badge} ${escapeHtml(pr.title)}`;
+    })
+    .join("\n");
+
+  const tableText = rows.join("\n");
+  const truncatedNote =
+    pool.totalSlots > displayLimit
+      ? `\n... እና ሌሎች ${pool.totalSlots - displayLimit} ቁጥሮች`
+      : "";
+
+  const text =
+    `🎉 <b>አዲስ ሎተሪ! — ${escapeHtml(pool.title)}</b>\n` +
+    (pool.description ? `${escapeHtml(pool.description)}\n` : "") +
+    `\n💰 የትኬት ዋጋ: <b>${pool.ticketPrice} ብር</b>\n` +
+    `🎟️ ክፍት ቁጥሮች: <b>${availableCount} / ${pool.totalSlots}</b>\n` +
+    (prizesText ? `\n🏆 <b>ሽልማቶች:</b>\n${prizesText}\n` : "") +
+    `\n📋 <b>ያልተያዙ ቁጥሮች (Available):</b>\n` +
+    `<pre>${tableText}${truncatedNote}</pre>`;
+
+  const appUrl = (
+    process.env.MINI_APP_URL ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    "https://ethio-lottery.vercel.app"
+  ).replace(/\/+$/, "");
+
+  const keyboard = new InlineKeyboard().url(
+    "🎟️ ቁጥር ይምረጡ (Pick Number)",
+    `${appUrl}/pool/${pool.id}`
+  );
+
+  try {
+    await bot.api.sendMessage(targetChatId, text, {
+      parse_mode: "HTML",
+      reply_markup: keyboard,
+    });
+    return { ok: true };
+  } catch (err) {
+    console.error("Failed to post pool board to Telegram:", err);
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Telegram sendMessage failed",
+    };
+  }
+}
