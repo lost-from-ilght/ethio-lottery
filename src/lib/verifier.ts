@@ -19,38 +19,47 @@ export interface VerifierAdapter {
   lookup(provider: PaymentProvider, txRef: string): Promise<ReceiptLookupResult>;
 }
 
-const CBE_REGEX = /\b(FT[A-Z0-9]{10})\b/i;
-const TELEBIRR_REGEX = /\b([A-Z]{2,3}[A-Z0-9]{7,8})\b/i;
+const CBE_REGEX = /\b(FT[A-Z0-9]{10})\b/;
+// Require uppercase + at least one digit so English words like "Successful" never match
+const TELEBIRR_REGEX = /\b([A-Z]{2,3}(?=[A-Z0-9]*\d)[A-Z0-9]{7,8})\b/;
 
 /**
  * Stage 1: Decode QR code from image buffer using sharp + jsQR.
+ * Always converts to 4-channel sRGB+Alpha (RGBA) so jsQR never receives 1/2-channel buffers.
  */
 async function scanQrCode(imageBuffer: Buffer): Promise<string | null> {
   try {
     const { data, info } = await sharp(imageBuffer)
+      .toColorspace("srgb")
       .ensureAlpha()
       .raw()
       .toBuffer({ resolveWithObject: true });
 
-    const qr = jsQR(new Uint8ClampedArray(data), info.width, info.height);
-    if (qr?.data) {
-      return qr.data.trim();
+    if (info.channels === 4) {
+      const qr = jsQR(new Uint8ClampedArray(data), info.width, info.height);
+      if (qr?.data) {
+        return qr.data.trim();
+      }
     }
 
-    // Try grayscale / high-contrast pass if initial scan misses
+    // Try normalized high-contrast pass (still forced to 4-channel sRGB RGBA)
     const contrast = await sharp(imageBuffer)
-      .greyscale()
       .normalize()
+      .toColorspace("srgb")
       .ensureAlpha()
       .raw()
       .toBuffer({ resolveWithObject: true });
 
-    const qr2 = jsQR(
-      new Uint8ClampedArray(contrast.data),
-      contrast.info.width,
-      contrast.info.height
-    );
-    return qr2?.data ? qr2.data.trim() : null;
+    if (contrast.info.channels === 4) {
+      const qr2 = jsQR(
+        new Uint8ClampedArray(contrast.data),
+        contrast.info.width,
+        contrast.info.height
+      );
+      return qr2?.data ? qr2.data.trim() : null;
+    }
+
+    return null;
   } catch (err) {
     console.error("QR scan error:", err);
     return null;
@@ -165,21 +174,79 @@ const thirdPartyAdapter: VerifierAdapter = {
 };
 
 /**
- * Adapter B: Direct CBE receipt lookup fallback.
+ * Adapter B: Direct CBE & Telebirr receipt lookup fallback.
  */
-const directCbeAdapter: VerifierAdapter = {
-  name: "DirectCBEReceipt",
+const directBankAdapter: VerifierAdapter = {
+  name: "DirectBankReceipt",
   async lookup(provider, txRef) {
-    if (provider !== PaymentProvider.CBE) {
-      return {
-        success: false,
-        error: "Direct bank lookup only supports CBE; Telebirr requires Verify API or manual review",
-      };
-    }
-
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
+    const timeout = setTimeout(() => controller.abort(), 9000);
+
     try {
+      if (provider === PaymentProvider.TELEBIRR) {
+        const url = `https://transactioninfo.ethiotelecom.et/receipt/${encodeURIComponent(txRef)}`;
+        const res = await fetch(url, {
+          signal: controller.signal,
+          headers: {
+            "User-Agent": "Mozilla/5.0 (compatible; EthioLottery/1.0)",
+          },
+        });
+        if (!res.ok) {
+          return {
+            success: false,
+            error: `Telebirr receipt portal returned HTTP ${res.status}`,
+          };
+        }
+
+        const html = await res.text();
+        const plainText = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+
+        // Extract settled/transferred amount (e.g. "2.00 Birr" or "150.00 ETB")
+        const amountMatch = plainText.match(
+          /([\d,]+(?:\.\d{1,2})?)\s*(?:Birr|ETB)/i
+        );
+        const amount = amountMatch
+          ? parseFloat(amountMatch[1].replace(/,/g, ""))
+          : undefined;
+
+        const receiverPhone = (process.env.RECEIVER_TELEBIRR_PHONE || "").trim();
+        const receiverName = (process.env.RECEIVER_TELEBIRR_NAME || "").trim();
+
+        // Telebirr receipts may show full phone, last 2-4 digits (0911****44), or receiver name
+        const phoneTail = receiverPhone.slice(-4);
+        const matchesPhone =
+          Boolean(receiverPhone && plainText.includes(receiverPhone)) ||
+          Boolean(phoneTail && plainText.includes(phoneTail));
+        const matchesName = Boolean(
+          receiverName &&
+            plainText.toLowerCase().includes(receiverName.toLowerCase())
+        );
+
+        if (!amount) {
+          return {
+            success: false,
+            error: "Could not parse amount from Telebirr receipt page",
+          };
+        }
+
+        if ((receiverPhone || receiverName) && !matchesPhone && !matchesName) {
+          return {
+            success: false,
+            receiverAccount: "unknown",
+            amount,
+            error: "Telebirr receipt receiver does not match configured account",
+          };
+        }
+
+        return {
+          success: true,
+          receiverAccount: receiverPhone || receiverName,
+          amount,
+          transactionDate: new Date(),
+        };
+      }
+
+      // CBE Direct Lookup
       const url = `https://apps.cbe.com.et:100/?id=${encodeURIComponent(txRef)}`;
       const res = await fetch(url, { signal: controller.signal });
       if (!res.ok) {
@@ -190,7 +257,6 @@ const directCbeAdapter: VerifierAdapter = {
       }
       const html = await res.text();
 
-      // Basic heuristic extraction from CBE receipt HTML/text
       const amountMatch = html.match(/([\d,]+(?:\.\d{2})?)\s*ETB/i);
       const amount = amountMatch
         ? parseFloat(amountMatch[1].replace(/,/g, ""))
@@ -219,8 +285,8 @@ const directCbeAdapter: VerifierAdapter = {
         success: false,
         error:
           err instanceof Error
-            ? `CBE lookup failed: ${err.message}`
-            : "CBE lookup timed out",
+            ? `Bank receipt lookup failed: ${err.message}`
+            : "Bank receipt lookup timed out",
       };
     } finally {
       clearTimeout(timeout);
@@ -314,7 +380,7 @@ export async function verifyPaymentScreenshot(
     const adapter =
       process.env.VERIFY_API_URL && process.env.VERIFY_API_KEY
         ? thirdPartyAdapter
-        : directCbeAdapter;
+        : directBankAdapter;
 
     const lookup = await adapter.lookup(payment.provider, txRef);
 
