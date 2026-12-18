@@ -370,16 +370,82 @@ export async function postPoolBoardToTelegram(poolId: string): Promise<{
     "https://ethio-lottery.vercel.app"
   ).replace(/\/+$/, "");
 
+  // Use t.me/<bot>?startapp=pool_<id> so tapping in a Telegram group launches inside the Telegram Mini App
+  const botUsername = (process.env.TELEGRAM_BOT_USERNAME || "")
+    .replace(/^@/, "")
+    .trim();
+  const launchUrl = botUsername
+    ? `https://t.me/${botUsername}?startapp=pool_${pool.id}`
+    : `${appUrl}/pool/${pool.id}`;
+
   const keyboard = new InlineKeyboard().url(
-    "🎟️ ቁጥር ይምረጡ (Pick Number)",
-    `${appUrl}/pool/${pool.id}`
+    "🎟️ ቁጥር ይምረጡ (Open Mini App)",
+    launchUrl
   );
 
+  // Resolve banner image buffer if pool.bannerUrl is set (supports base64 data URLs & local files/SVGs)
+  let bannerFile: InputFile | string | null = null;
+  if (pool.bannerUrl) {
+    if (pool.bannerUrl.startsWith("data:image/")) {
+      const base64Part = pool.bannerUrl.split(",")[1];
+      if (base64Part) {
+        bannerFile = new InputFile(
+          Buffer.from(base64Part, "base64"),
+          "banner.webp"
+        );
+      }
+    } else if (pool.bannerUrl.startsWith("http")) {
+      bannerFile = pool.bannerUrl;
+    } else if (pool.bannerUrl.startsWith("/")) {
+      const absBanner = path.join(
+        process.cwd(),
+        "public",
+        pool.bannerUrl.replace(/^\/+/, "")
+      );
+      if (fs.existsSync(absBanner)) {
+        if (absBanner.toLowerCase().endsWith(".svg")) {
+          try {
+            const sharpMod = (await import("sharp")).default;
+            const pngBuf = await sharpMod(absBanner).png().toBuffer();
+            bannerFile = new InputFile(pngBuf, "banner.png");
+          } catch {
+            bannerFile = null;
+          }
+        } else {
+          bannerFile = new InputFile(absBanner);
+        }
+      }
+    }
+  }
+
   try {
-    await bot.api.sendMessage(targetChatId, text, {
-      parse_mode: "HTML",
-      reply_markup: keyboard,
-    });
+    if (bannerFile) {
+      if (text.length <= 1024) {
+        await bot.api.sendPhoto(targetChatId, bannerFile, {
+          caption: text,
+          parse_mode: "HTML",
+          reply_markup: keyboard,
+        });
+      } else {
+        // Caption exceeds Telegram's 1024-char photo caption limit: send banner first, then table
+        const shortCaption =
+          `🎉 <b>አዲስ ሎተሪ! — ${escapeHtml(pool.title)}</b>\n` +
+          `💰 የትኬት ዋጋ: <b>${pool.ticketPrice} ብር</b> • ክፍት: <b>${availableCount}/${pool.totalSlots}</b>`;
+        await bot.api.sendPhoto(targetChatId, bannerFile, {
+          caption: shortCaption,
+          parse_mode: "HTML",
+        });
+        await bot.api.sendMessage(targetChatId, text, {
+          parse_mode: "HTML",
+          reply_markup: keyboard,
+        });
+      }
+    } else {
+      await bot.api.sendMessage(targetChatId, text, {
+        parse_mode: "HTML",
+        reply_markup: keyboard,
+      });
+    }
     return { ok: true };
   } catch (err) {
     console.error("Failed to post pool board to Telegram:", err);

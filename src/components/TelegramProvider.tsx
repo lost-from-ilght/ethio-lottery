@@ -7,6 +7,7 @@ import React, {
   useEffect,
   useState,
 } from "react";
+import { useRouter, usePathname } from "next/navigation";
 import { init, retrieveRawInitData } from "@telegram-apps/sdk-react";
 
 export interface AuthUser {
@@ -51,6 +52,8 @@ export default function TelegramProvider({
 }: {
   children: React.ReactNode;
 }) {
+  const router = useRouter();
+  const pathname = usePathname();
   const [initDataRaw, setInitDataRaw] = useState<string>("");
   const [user, setUser] = useState<AuthUser | null>(null);
   const [paymentConfig, setPaymentConfig] = useState<PaymentConfig | null>(
@@ -71,6 +74,25 @@ export default function TelegramProvider({
 
     setInitDataRaw(raw);
     setIsMockMode(!raw);
+
+    // Handle Telegram Mini App deep links (?tgWebAppStartParam=pool_<id> or start_param in initData)
+    try {
+      const urlParam = new URLSearchParams(window.location.search).get(
+        "tgWebAppStartParam"
+      );
+      const initParam = raw
+        ? new URLSearchParams(raw).get("start_param")
+        : null;
+      const startParam = urlParam || initParam;
+      if (startParam && startParam.startsWith("pool_") && pathname === "/") {
+        const targetPoolId = startParam.slice("pool_".length);
+        if (targetPoolId) {
+          router.replace(`/pool/${targetPoolId}`);
+        }
+      }
+    } catch {
+      // Ignore start_param parsing errors
+    }
 
     const headers: Record<string, string> = {};
     if (raw) {
