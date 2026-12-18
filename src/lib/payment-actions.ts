@@ -1,10 +1,11 @@
-import { PaymentStatus, TicketStatus } from "@prisma/client";
+import { PaymentStatus, PoolType, TicketStatus } from "@prisma/client";
 import { prisma } from "./prisma";
 import { releaseNumberLocks } from "./redis";
 import {
   notifyUserTicketApproved,
   notifyUserTicketRejected,
 } from "./bot";
+import { runQuickPlayDraws } from "./quick-play-draw";
 
 export async function approvePaymentById(
   paymentId: string,
@@ -60,6 +61,10 @@ export async function approvePaymentById(
     amount: payment.amountExpected,
     txRef: payment.txRef,
   });
+
+  if (payment.pool.type === PoolType.QUICK_PLAY) {
+    await runQuickPlayDraws(payment.poolId);
+  }
 
   return { ok: true };
 }
