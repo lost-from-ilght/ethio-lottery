@@ -38,6 +38,8 @@ export function PoolsManagerTab() {
   const [totalSlots, setTotalSlots] = useState("100");
   const [ticketPrice, setTicketPrice] = useState("150");
   const [bannerUrl, setBannerUrl] = useState("");
+  const [uploadingBanner, setUploadingBanner] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [featured, setFeatured] = useState(false);
   const [prizes, setPrizes] = useState<PoolPrizeInput[]>([
     { rank: 1, title: "", imageUrl: "/images/prizes/closet.svg" },
@@ -63,6 +65,7 @@ export function PoolsManagerTab() {
   }, [loadPools]);
 
   const handleImageUpload = async (idx: number, file: File) => {
+    setUploadError(null);
     const formData = new FormData();
     formData.append("file", file);
     const res = await fetch("/api/admin/upload-prize", {
@@ -74,19 +77,33 @@ export function PoolsManagerTab() {
       setPrizes((prev) =>
         prev.map((p, i) => (i === idx ? { ...p, imageUrl: data.url } : p))
       );
+    } else {
+      const err = await res.json().catch(() => ({}));
+      setUploadError(err.error || "Failed to upload prize image");
     }
   };
 
   const handleBannerUpload = async (file: File) => {
-    const formData = new FormData();
-    formData.append("file", file);
-    const res = await fetch("/api/admin/upload-prize", {
-      method: "POST",
-      body: formData,
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setBannerUrl(data.url);
+    setUploadingBanner(true);
+    setUploadError(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch("/api/admin/upload-prize", {
+        method: "POST",
+        body: formData,
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setBannerUrl(data.url);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        setUploadError(err.error || "Failed to upload banner image");
+      }
+    } catch {
+      setUploadError("Network error while uploading banner image");
+    } finally {
+      setUploadingBanner(false);
     }
   };
 
@@ -220,12 +237,17 @@ export function PoolsManagerTab() {
               {t.admin.bannerLabel}
             </label>
             <div className="flex items-center gap-2">
-              <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 hover:bg-slate-100 font-semibold text-slate-700">
-                <Upload className="w-3.5 h-3.5" />
+              <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 hover:bg-slate-100 font-semibold text-slate-700 shrink-0">
+                {uploadingBanner ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5" />
+                )}
                 <span>{t.admin.bannerUploadBtn}</span>
                 <input
                   type="file"
                   accept="image/*"
+                  disabled={uploadingBanner}
                   className="hidden"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
@@ -237,10 +259,15 @@ export function PoolsManagerTab() {
                 <img
                   src={bannerUrl}
                   alt="Banner preview"
-                  className="h-9 w-16 object-cover rounded-lg border border-slate-200"
+                  className="h-9 w-16 object-cover rounded-lg border border-slate-200 shrink-0"
                 />
               )}
             </div>
+            {uploadError && (
+              <p className="text-[11px] font-semibold text-red-600 mt-1">
+                {uploadError}
+              </p>
+            )}
           </div>
 
           <label className="flex items-center gap-2 font-semibold text-slate-700">
