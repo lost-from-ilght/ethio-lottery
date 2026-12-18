@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
-import { Plus, Trash2, Upload, Loader2, Send } from "lucide-react";
+import { Plus, Trash2, Upload, Loader2, Send, Pencil, X } from "lucide-react";
 import { useTranslation } from "@/components/I18nProvider";
 
 interface PoolPrizeInput {
@@ -18,6 +18,7 @@ interface AdminPool {
   totalSlots: number;
   ticketPrice: number;
   status: "OPEN" | "CLOSED" | "COMPLETED";
+  bannerUrl?: string | null;
   featured: boolean;
   paidCount: number;
   pendingCount: number;
@@ -31,6 +32,7 @@ export function PoolsManagerTab() {
   const [saving, setSaving] = useState(false);
   const [postingId, setPostingId] = useState<string | null>(null);
   const [postMsg, setPostMsg] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -109,37 +111,86 @@ export function PoolsManagerTab() {
     }
   };
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const resetForm = () => {
+    setEditingId(null);
+    setTitle("");
+    setDescription("");
+    setType("MANUAL_VIDEO");
+    setTotalSlots("100");
+    setTicketPrice("150");
+    setBannerUrl("");
+    setFeatured(false);
+    setPrizes([
+      { rank: 1, title: "", imageUrl: "/images/prizes/closet.svg" },
+      { rank: 2, title: "", imageUrl: "/images/prizes/cash.svg" },
+      { rank: 3, title: "", imageUrl: "/images/prizes/cash.svg" },
+    ]);
+  };
+
+  const startEdit = (pool: AdminPool) => {
+    setEditingId(pool.id);
+    setTitle(pool.title);
+    setDescription(pool.description || "");
+    setType(pool.type);
+    setTotalSlots(String(pool.totalSlots));
+    setTicketPrice(String(pool.ticketPrice));
+    setBannerUrl(pool.bannerUrl || "");
+    setFeatured(pool.featured);
+    setPrizes(
+      pool.prizes.length > 0
+        ? pool.prizes.map((pr) => ({
+            rank: pr.rank,
+            title: pr.title,
+            imageUrl: pr.imageUrl,
+          }))
+        : [{ rank: 1, title: "", imageUrl: "/images/prizes/cash.svg" }]
+    );
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     try {
       const validPrizes = prizes.filter((p) => p.title.trim().length > 0);
-      const res = await fetch("/api/admin/pools", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title,
-          description,
-          type,
-          totalSlots: Number(totalSlots),
-          ticketPrice: Number(ticketPrice),
-          bannerUrl: bannerUrl || null,
-          featured,
-          prizes: validPrizes,
-        }),
-      });
+      const payload = {
+        title,
+        description,
+        type,
+        totalSlots: Number(totalSlots),
+        ticketPrice: Number(ticketPrice),
+        bannerUrl: bannerUrl || null,
+        featured,
+        prizes: validPrizes,
+      };
+
+      const res = editingId
+        ? await fetch(`/api/admin/pools/${editingId}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          })
+        : await fetch("/api/admin/pools", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+
       if (res.ok) {
-        setTitle("");
-        setDescription("");
-        setBannerUrl("");
-        setFeatured(false);
-        setPrizes([
-          { rank: 1, title: "", imageUrl: "/images/prizes/closet.svg" },
-        ]);
+        resetForm();
         await loadPools();
       }
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeletePool = async (id: string) => {
+    if (!window.confirm(t.admin.deleteConfirm)) return;
+    const res = await fetch(`/api/admin/pools/${id}`, { method: "DELETE" });
+    if (res.ok) {
+      if (editingId === id) resetForm();
+      await loadPools();
     }
   };
 
@@ -176,12 +227,24 @@ export function PoolsManagerTab() {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
       <form
-        onSubmit={handleCreate}
+        onSubmit={handleSubmit}
         className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 space-y-4 h-fit"
       >
-        <h2 className="font-extrabold text-slate-900 text-base">
-          {t.admin.createPoolTitle}
-        </h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-extrabold text-slate-900 text-base">
+            {editingId ? t.admin.editPoolTitle : t.admin.createPoolTitle}
+          </h2>
+          {editingId && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="inline-flex items-center gap-1 text-xs font-bold text-slate-500 hover:text-slate-800"
+            >
+              <X className="w-3.5 h-3.5" />
+              {t.admin.cancelEdit}
+            </button>
+          )}
+        </div>
 
         <div className="space-y-3 text-xs">
           <div>
@@ -380,7 +443,13 @@ export function PoolsManagerTab() {
           disabled={saving}
           className="w-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-sm py-2.5 rounded-xl"
         >
-          {saving ? t.admin.creating : t.admin.createPoolBtn}
+          {saving
+            ? editingId
+              ? t.admin.updating
+              : t.admin.creating
+            : editingId
+            ? t.admin.updatePoolBtn
+            : t.admin.createPoolBtn}
         </button>
       </form>
 
@@ -416,7 +485,15 @@ export function PoolsManagerTab() {
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => startEdit(pool)}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 rounded-xl"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>{t.admin.editBtn}</span>
+                </button>
                 <button
                   type="button"
                   disabled={postingId === pool.id}
@@ -444,6 +521,14 @@ export function PoolsManagerTab() {
                   <option value="CLOSED">{t.common.closed}</option>
                   <option value="COMPLETED">{t.common.completed}</option>
                 </select>
+                <button
+                  type="button"
+                  onClick={() => handleDeletePool(pool.id)}
+                  title={t.admin.deleteBtn}
+                  className="p-1.5 text-red-500 hover:bg-red-50 rounded-xl"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
               </div>
             </div>
           ))
